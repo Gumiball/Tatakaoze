@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>たたかおーぜ！</title>
+    <style>
+        body {
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            background-color: #f0f2f5;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 5px;
+        }
+        #status {
+            font-size: 1.2rem;
+            font-weight: bold;
+            margin-bottom: 15px;
+            color: #555;
+            padding: 8px 16px;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        #game-container {
+            display: grid;
+            grid-template-columns: 30px repeat(7, 60px);
+            grid-template-rows: repeat(7, 60px) 30px;
+            gap: 2px;
+            background-color: #ccc;
+            padding: 5px;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+        }
+        .cell {
+            background-color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            cursor: pointer;
+            user-select: none;
+            transition: background-color 0.2s;
+        }
+        /* ログにあった画像の枠線をリスペクト（おまけ） */
+        .cell.border-blue-top { border-top: 3px solid blue; }
+        .cell.border-blue-bottom { border-bottom: 3px solid blue; }
+        .cell.border-blue-left { border-left: 3px solid blue; }
+        .cell.border-blue-right { border-right: 3px solid blue; }
+        
+        .cell.border-red-top { border-top: 3px solid red; }
+        .cell.border-red-bottom { border-bottom: 3px solid red; }
+        .cell.border-red-left { border-left: 3px solid red; }
+        .cell.border-red-right { border-right: 3px solid red; }
+        
+        .cell.border-green-line { border-top: 3px solid green; }
+
+        .label {
+            background-color: #f0f2f5;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            color: #777;
+        }
+        .piece {
+            width: 45px;
+            height: 45px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            box-shadow: 0 3px 6px rgba(0,0,0,0.3);
+            transition: transform 0.1s;
+        }
+        .piece.player1 {
+            background: radial-gradient(circle at 30% 30%, #ffffff, #cccccc);
+            color: #333;
+            border: 2px solid #999;
+        }
+        .piece.player2 {
+            background: radial-gradient(circle at 30% 30%, #555555, #000000);
+            color: #fff;
+            border: 2px solid #222;
+        }
+        .cell:not(.label):hover {
+            background-color: #f5f5f5;
+        }
+        .selected {
+            background-color: #ffe082 !important;
+        }
+        .movable {
+            background-color: #c8e6c9 !important;
+        }
+        .movable:hover {
+            background-color: #a5d6a7 !important;
+        }
+        #restart-btn {
+            margin-top: 20px;
+            padding: 10px 20px;
+            font-size: 1rem;
+            font-weight: bold;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        #restart-btn:hover {
+            background-color: #0056b3;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>たたかおーぜ！</h1>
+    <div id="status">先行のターン（〇）</div>
+    
+    <div id="game-container" id="board"></div>
+
+    <button id="restart-btn" onclick="initGame()">ゲームをリセット</button>
+
+    <script>
+        const BOARD_SIZE = 7;
+        let board = [];
+        let turn = 1; // 1: 〇(User/P1), 2: ●(Gemini/P2)
+        let selectedPiece = null;
+        let movableCells = [];
+        let gameActive = true;
+
+        const cols = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+
+        function initGame() {
+            board = Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(0));
+            
+            // 初期配置: 1行目に〇(1)、7行目に●(2)
+            for(let c=0; c<BOARD_SIZE; c++) {
+                board[0][c] = 1; // プレイヤー1 (〇) ログの記述に合わせて一番上に配置
+                board[BOARD_SIZE-1][c] = 2; // プレイヤー2 (●) 一番下に配置
+            }
+            
+            turn = 1;
+            selectedPiece = null;
+            movableCells = [];
+            gameActive = true;
+            document.getElementById('status').innerText = "あなたのターン（〇）";
+            
+            renderBoard();
+        }
+
+        function renderBoard() {
+            const container = document.getElementById('game-container');
+            container.innerHTML = '';
+
+            // 盤面を描画 (縦1〜7、横A〜G)
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                // 行番号ラベル (左端)
+                const rowLabel = document.createElement('div');
+                rowLabel.className = 'label';
+                rowLabel.innerText = r + 1;
+                container.appendChild(rowLabel);
+
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.dataset.row = r;
+                    cell.dataset.col = c;
+
+                    // 添付画像の枠線の雰囲気を再現するデザイン補正（ゲームルール上は無視してOKな線）
+                    applyImageBorders(cell, r, c);
+
+                    // コマの配置
+                    if (board[r][c] === 1) {
+                        const piece = document.createElement('div');
+                        piece.className = 'piece player1';
+                        piece.innerText = '〇';
+                        cell.appendChild(piece);
+                    } else if (board[r][c] === 2) {
+                        const piece = document.createElement('div');
+                        piece.className = 'piece player2';
+                        piece.innerText = '●';
+                        cell.appendChild(piece);
+                    }
+
+                    // セレクション状態の見た目
+                    if (selectedPiece && selectedPiece.row === r && selectedPiece.col === c) {
+                        cell.classList.add('selected');
+                    }
+                    if (movableCells.some(m => m.row === r && m.col === c)) {
+                        cell.classList.add('movable');
+                    }
+
+                    cell.addEventListener('click', () => handleCellClick(r, c));
+                    container.appendChild(cell);
+                }
+            }
+
+            // 列アルファベットラベル (下端)
+            const cornerLabel = document.createElement('div');
+            cornerLabel.className = 'label';
+            container.appendChild(cornerLabel);
+            for (let c = 0; c < BOARD_SIZE; c++) {
+                const colLabel = document.createElement('div');
+                colLabel.className = 'label';
+                colLabel.innerText = cols[c];
+                container.appendChild(colLabel);
+            }
+        }
+
+        // ルールに影響しない、元の画像をリスペクトした線の再現
+        function applyImageBorders(cell, r, c) {
+            // 青い枠線 (2列目〜6列目、2行目〜6行目の外枠)
+            if (r === 1 && c >= 1 && c <= 5) cell.classList.add('border-blue-top');
+            if (r === 5 && c >= 1 && c <= 5) cell.classList.add('border-blue-bottom');
+            if (c === 1 && r >= 1 && r <= 5) cell.classList.add('border-blue-left');
+            if (c === 5 && r >= 1 && r <= 5) cell.classList.add('border-blue-right');
+
+            // 赤い枠線 (3列目〜5列目、3行目〜5行目の外枠)
+            if (r === 2 && c >= 2 && c <= 4) cell.classList.add('border-red-top');
+            if (r === 4 && c >= 2 && c <= 4) cell.classList.add('border-red-bottom');
+            if (c === 2 && r >= 2 && r <= 4) cell.classList.add('border-red-left');
+            if (c === 4 && r >= 2 && r <= 4) cell.classList.add('border-red-right');
+
+            // 緑の横線 (3行目と6行目の左右の端)
+            if ((r === 2 || r === 5) && (c === 0 || c === 6)) {
+                cell.classList.add('border-green-line');
+            }
+        }
+
+        function handleCellClick(row, col) {
+            if (!gameActive) return;
+
+            // 移動先が選択された場合
+            if (movableCells.some(m => m.row === row && m.col === col)) {
+                executeMove(row, col);
+                return;
+            }
+
+            // 自分のコマを選択した場合
+            if (board[row][col] === turn) {
+                selectedPiece = { row, col };
+                calculateMoves(row, col);
+            } else {
+                // 何もないところ、または敵のコマを直接選んでも移動先でなければ選択解除
+                selectedPiece = null;
+                movableCells = [];
+            }
+            renderBoard();
+        }
+
+        function calculateMoves(row, col) {
+            movableCells = [];
+            // 周囲8マスをループ
+            for (let dr = -1; dr <= 1; dr++) {
+                for (let dc = -1; dc <= 1; dc++) {
+                    if (dr === 0 && dc === 0) continue;
+                    
+                    const nr = row + dr;
+                    const nc = col + dc;
+
+                    // 盤面内チェック
+                    if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE) {
+                        // 味方のコマがいないマスなら移動・攻撃可能
+                        if (board[nr][nc] !== turn) {
+                            movableCells.push({ row: nr, col: nc });
+                        }
+                    }
+                }
+            }
+        }
+
+        function executeMove(targetRow, targetCol) {
+            const { row: sRow, col: sCol } = selectedPiece;
+            
+            // コマを移動 (上書きすることで攻撃も処理)
+            board[targetRow][targetCol] = turn;
+            board[sRow][sCol] = 0;
+
+            selectedPiece = null;
+            movableCells = [];
+
+            // 勝利判定
+            if (checkWin()) {
+                gameActive = false;
+                renderBoard();
+                return;
+            }
+
+            // ターン交代
+            turn = turn === 1 ? 2 : 1;
+            document.getElementById('status').innerText = turn === 1 ? "あなたのターン（〇）" : "相手のターン（●）";
+            renderBoard();
+        }
+
+        function checkWin() {
+            // 1. 最奥への到達チェック
+            // 〇(1)が一番下の行(インデックス6)に到達したか
+            for (let c = 0; c < BOARD_SIZE; c++) {
+                if (board[BOARD_SIZE - 1][c] === 1) {
+                    document.getElementById('status').innerText = "🏆 〇（あなた）の勝ち！最奥に到達しました！";
+                    return true;
+                }
+            }
+            // ●(2)が一番上の行(インデックス0)に到達したか
+            for (let c = 0; c < BOARD_SIZE; c++) {
+                if (board[0][c] === 2) {
+                    document.getElementById('status').innerText = "🏆 ●（相手）の勝ち！最奥に到達されました！";
+                    return true;
+                }
+            }
+
+            // 2. 全滅チェック
+            let p1Count = 0;
+            let p2Count = 0;
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    if (board[r][c] === 1) p1Count++;
+                    if (board[r][c] === 2) p2Count++;
+                }
+            }
+
+            if (p2Count === 0) {
+                document.getElementById('status').innerText = "🏆 〇（あなた）の勝ち！敵を全滅させました！";
+                return true;
+            }
+            if (p1Count === 0) {
+                document.getElementById('status').innerText = "🏆 ●（相手）の勝ち！全滅してしまいました…";
+                return true;
+            }
+
+            return false;
+        }
+
+        // ゲーム開始
+        initGame();
+    </script>
+</body>
+</html>
